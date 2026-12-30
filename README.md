@@ -3,8 +3,14 @@
 管理自己的 WebDAV 电子书文件夹，与页间阅读器配合使用。它是书库管理工具，不是阅读器，也不提供书源。
 
 - Android 8.0+
-- [下载 1.2.0 APK](https://github.com/entern1t1/PageSpace-Vault/releases/tag/v1.2.0)
+- [下载 1.2.1 APK](https://github.com/entern1t1/PageSpace-Vault/releases/tag/v1.2.1)
 - 当前默认目录：`https://stowdrive.com/dav/Books/`
+
+## 连接保存（1.2.1）
+
+验证通过后加密保存 WebDAV 账号密码；重启自动恢复。同地址同账号可留空复用密码，换账号或地址需要重新输入；连接失败不清除旧密码。仅在明确清除时删除。
+
+<img src="docs/v121-login.png" width="280" alt="登录入口（测试截图）" />
 
 ## 界面
 

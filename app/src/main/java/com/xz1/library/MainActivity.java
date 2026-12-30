@@ -25,7 +25,18 @@ public class MainActivity extends Activity {
     EditText search; TextView status,pathText; ListView list; BaseAdapter adapter;TextView countText,empty;ProgressBar progress;
     boolean global=false; Button scope; Button up,refresh,upload,newFolder,login; boolean busy=false;
     DavClient.Item pendingDownload; HttpUrl pendingUploadFolder; PreparedUpload waitingUpload;
-    @Override public void onCreate(Bundle b){super.onCreate(b);try{makeUi();}catch(RuntimeException|LinkageError e){android.util.Log.e("YejianCloud","Enhanced layout fallback",e);makeCompatUi();}try{client=CredentialsStore.load(this);}catch(Exception ignored){}if(client==null)credentials();else load();}
+    volatile boolean retryLoad=false;
+    android.net.ConnectivityManager manager;
+    android.net.ConnectivityManager.NetworkCallback networkCallback;
+    @Override public void onCreate(Bundle b){
+        super.onCreate(b);
+        try{makeUi();}catch(RuntimeException|LinkageError e){android.util.Log.e("YejianCloud","Enhanced layout fallback",e);makeCompatUi();}
+        try{client=CredentialsStore.load(this);}catch(Exception ignored){status.setText("已保存登录暂不可用，请重新输入一次密码");}
+        if(client==null)credentials();else load();
+        try{manager=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);networkCallback=new android.net.ConnectivityManager.NetworkCallback(){@Override public void onAvailable(android.net.Network n){runOnUiThread(()->{if(client!=null&&retryLoad&&!busy&&!isDestroyed()&&!isFinishing())load();});}};manager.registerDefaultNetworkCallback(networkCallback);}catch(Exception ignored){}
+    }
+    @Override public void onResume(){super.onResume();if(client!=null&&retryLoad&&!busy)load();}
+
     int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
     TextView text(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextColor(INK);t.setTextSize(size);t.setIncludeFontPadding(false);return t;}
     GradientDrawable shape(int fill,int radius,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(radius));if(stroke!=0)d.setStroke(dp(1),stroke);return d;}
@@ -41,7 +52,7 @@ public class MainActivity extends Activity {
         Window window=getWindow();window.setStatusBarColor(BG);window.setNavigationBarColor(BG);
         window.getDecorView().setSystemUiVisibility(dark?0:(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
         LinearLayout root=vertical();root.setPadding(dp(18),dp(12),dp(18),dp(9));root.setBackgroundColor(BG);        LinearLayout titlebar=horizontal();LinearLayout label=vertical();TextView brand=text("页间  /  CLOUD",11);brand.setTextColor(ACCENT);brand.setLetterSpacing(.13f);brand.setTypeface(null,Typeface.BOLD);label.addView(brand);TextView title=text("云端书库",28);title.setTypeface(null,Typeface.BOLD);label.addView(title,space(-1,-2,5));titlebar.addView(label,new LinearLayout.LayoutParams(0,-2,1));
-        login=button("账号",()->{if(client==null){credentials();return;}new AlertDialog.Builder(this).setTitle("StowDrive").setMessage("退出后清除本机保存的登录信息。").setNegativeButton("取消",null).setPositiveButton("退出并清除登录",(d,w)->{getSharedPreferences("dav",0).edit().clear().apply();client=null;global=false;all.clear();search.setText("");render();controls();pathText.setText("/Books");status.setText("已退出");}).show();});titlebar.addView(login,new LinearLayout.LayoutParams(dp(66),dp(42)));root.addView(titlebar);
+        login=button("账号",this::account);titlebar.addView(login,new LinearLayout.LayoutParams(dp(66),dp(42)));root.addView(titlebar);
         LinearLayout pathCard=vertical();pathCard.setPadding(dp(14),dp(13),dp(14),dp(12));pathCard.setBackground(shape(CARD,23,BORDER));
         LinearLayout meta=horizontal();TextView current=text("当前位置",11);current.setTextColor(MUTED);meta.addView(current,new LinearLayout.LayoutParams(0,-2,1));TextView service=text("StowDrive",11);service.setTextColor(ACCENT);meta.addView(service);pathCard.addView(meta);
         pathText=text("/Books",17);pathText.setTypeface(null,Typeface.BOLD);pathText.setMaxLines(1);pathText.setEllipsize(TextUtils.TruncateAt.END);pathCard.addView(pathText,space(-1,-2,8));
@@ -59,7 +70,17 @@ public class MainActivity extends Activity {
         LinearLayout state=horizontal();progress=new ProgressBar(this,null,android.R.attr.progressBarStyleSmall);LinearLayout.LayoutParams prog=new LinearLayout.LayoutParams(dp(16),dp(16));prog.rightMargin=dp(7);state.addView(progress,prog);status=text("未连接",12);status.setTextColor(MUTED);status.setMaxLines(1);status.setEllipsize(TextUtils.TruncateAt.END);state.addView(status,new LinearLayout.LayoutParams(0,dp(20),1));root.addView(state,space(-1,-2,8));setContentView(root);controls();
     }
     View nativeRow(int pos){TextView row=new TextView(this);row.setTextColor(INK);row.setTextSize(15);row.setPadding(dp(14),dp(17),dp(14),dp(17));if(pos<visible.size()){DavClient.Item i=visible.get(pos);row.setText((i.folder?"文件夹 · ":"书籍 · ")+(global?displayPath(i):i.name));}return row;}
-    void account(){if(client==null){credentials();return;}new AlertDialog.Builder(this).setTitle("StowDrive").setNegativeButton("取消",null).setPositiveButton("退出并清除登录",(d,w)->{getSharedPreferences("dav",0).edit().clear().apply();client=null;global=false;all.clear();search.setText("");render();controls();pathText.setText("/Books");status.setText("已退出");}).show();}
+    void account(){
+        if(busy)return;
+        if(client==null&&!CredentialsStore.hasSaved(this)){credentials();return;}
+        new AlertDialog.Builder(this).setTitle("StowDrive 账号").setMessage("登录信息已加密保存在本机。重新启动时自动连接，网络错误不会删除密码。").setItems(new String[]{"连接或修改账号","退出并清除保存的登录"},(d,w)->{if(w==0)credentials();else confirmSignOut();}).setNegativeButton("取消",null).show();
+    }
+    void confirmSignOut(){
+        new AlertDialog.Builder(this).setTitle("退出并清除登录？").setMessage("仅移除此设备保存的登录信息，不影响云端书籍。").setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->{
+            try{CredentialsStore.clear(this);}catch(Exception e){new AlertDialog.Builder(this).setMessage(e.getMessage()).setPositiveButton("确定",null).show();return;}
+            client=null;retryLoad=false;global=false;all.clear();search.setText("");render();controls();pathText.setText("/Books");status.setText("已退出");
+        }).show();
+    }
     void makeCompatUi(){
         LinearLayout root=vertical();root.setPadding(dp(16),dp(12),dp(16),dp(8));root.setBackgroundColor(BG);
         TextView title=text("页间云库",26);title.setTypeface(null,Typeface.BOLD);root.addView(title);root.addView(text("StowDrive / Books",12));
@@ -77,19 +98,23 @@ public class MainActivity extends Activity {
     void controls(){boolean ok=client!=null&&!busy;scope.setEnabled(ok);scope.setText(global?"返回目录":"全库搜索");up.setEnabled(ok&&!global&&!DavClient.samePath(folder,DavClient.ROOT));refresh.setEnabled(ok);upload.setEnabled(ok&&!global);newFolder.setEnabled(ok&&!global);login.setEnabled(!busy);list.setEnabled(!busy);progress.setVisibility(busy?View.VISIBLE:View.GONE);renderEmpty();}
     void renderEmpty(){if(empty==null)return;empty.setVisibility(visible.isEmpty()?View.VISIBLE:View.GONE);if(busy)empty.setText("正在读取云端…");else if(client==null)empty.setText("轻触右上角账号，连接云端书库");else if(search.getText().length()>0)empty.setText("没有匹配的书籍");else empty.setText("这个目录还没有书籍");}    void credentials(){
         if(busy)return;
+        CredentialsStore.Saved prior=null;try{prior=CredentialsStore.read(this);}catch(Exception ignored){}
+        final CredentialsStore.Saved stored=prior;
         LinearLayout f=new LinearLayout(this);f.setOrientation(LinearLayout.VERTICAL);f.setPadding(dp(20),0,dp(20),0);
         EditText user=new EditText(this);user.setSingleLine(true);user.setHint("StowDrive 账号");user.setInputType(33);
-        EditText password=new EditText(this);password.setSingleLine(true);password.setHint("WebDAV 应用密码");password.setInputType(129);
-        f.addView(user);f.addView(password);CheckBox remember=new CheckBox(this);remember.setText("在此设备加密保存登录");f.addView(remember);
-        new AlertDialog.Builder(this).setTitle("连接 StowDrive").setMessage("使用 StowDrive 登录邮箱与专用应用密码（不是登录密码）。默认仅在本次会话内使用。").setView(f).setNegativeButton("取消",null).setPositiveButton("连接",(d,w)->{
-            if(user.getText().toString().trim().isEmpty()||password.getText().length()==0){status.setText("账号或密码为空");return;}
-            String mail=user.getText().toString().trim(),secret=password.getText().toString();boolean save=remember.isChecked();password.setText("");
+        if(stored!=null)user.setText(stored.user);
+        EditText password=new EditText(this);password.setSingleLine(true);password.setHint(stored==null?"WebDAV 应用密码":"已保存密码（留空继续使用）");password.setInputType(129);password.setSaveEnabled(false);
+        f.addView(user);f.addView(password);
+        AlertDialog dlg=new AlertDialog.Builder(this).setTitle("连接 StowDrive").setMessage("使用专用 WebDAV 应用密码。验证成功后自动加密保存至本机，之后无需重复登录。").setView(f).setNegativeButton("取消",null).setPositiveButton("连接",null).create();
+        dlg.setOnShowListener(d->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String mail=user.getText().toString().trim(),secret=CredentialsStore.resolvePassword(stored,DavClient.ROOT.toString(),mail,password.getText().toString());
+            if(mail.isEmpty()){user.setError("请输入账号");return;}
+            if(secret.isEmpty()){password.setError("请输入此账号的应用密码");return;}
+            dlg.dismiss();password.setText("");
             DavClient candidate=new DavClient(mail,secret);
-            run("正在连接…",()->{List<DavClient.Item> rows=candidate.list(DavClient.ROOT);
-                if(save)CredentialsStore.save(this,DavClient.ROOT.toString(),mail,secret);
-                else getSharedPreferences("dav",0).edit().clear().apply();
-                return rows;},rows->{client=candidate;folder=DavClient.ROOT;all=rows;search.setText("");render();controls();status.setText("已连接 · "+rows.size()+" 项");});
-        }).show();
+            run("验证并保存登录…",()->CredentialsStore.verifyAndSave(this,DavClient.ROOT.toString(),mail,secret,()->candidate.list(DavClient.ROOT)),
+                rows->{client=candidate;retryLoad=false;folder=DavClient.ROOT;all=rows;search.setText("");render();controls();status.setText("已连接 · 登录已安全保存");});
+        }));dlg.show();
     }
     interface Work<T>{T call()throws Exception;}
     interface Done<T>{void accept(T v);}
@@ -122,7 +147,7 @@ public class MainActivity extends Activity {
         final HttpUrl requested=folder; final DavClient c=client;
         all=new ArrayList<>();render();
         pathText.setText(android.net.Uri.decode(requested.encodedPath()).replaceFirst("^/dav",""));
-        run("读取云端…",()->c.list(requested),rows->{all=rows;render();status.setText("当前目录 "+rows.size()+" 项");});
+        retryLoad=false;run("读取云端…",()->{try{return c.list(requested);}catch(Exception e){retryLoad=true;throw e;}},rows->{all=rows;render();status.setText("当前目录 "+rows.size()+" 项");});
     }
     void bookMenu(DavClient.Item item){
         new AlertDialog.Builder(this).setTitle(item.name).setItems(new String[]{"下载到手机","删除云端书籍"},(d,i)->{
@@ -208,5 +233,5 @@ public class MainActivity extends Activity {
             prepareUpload(uri,n,at);
         }
     }
-    @Override protected void onDestroy(){if(waitingUpload!=null)waitingUpload.file.delete();super.onDestroy();executor.shutdownNow();}
+    @Override protected void onDestroy(){try{if(manager!=null&&networkCallback!=null)manager.unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}if(waitingUpload!=null)waitingUpload.file.delete();super.onDestroy();executor.shutdownNow();}
 }
