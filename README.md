@@ -1,9 +1,13 @@
 # 页间云库
 
+> **手机版已合并**：自 [页间 0.12.8](https://github.com/entern1t1/PageSpace/releases/tag/v0.12.8) 起，原页间云库功能已合并至页间阅读器，使用同一 WebDAV 登录即可浏览、下载、导出、分类上传和管理书籍。
+>
+> 新用户请安装页间，不必单独安装此应用。本仓库保留历史源码、更新说明及 APK，停止单独维护。
+
 管理自己的 WebDAV 电子书文件夹，与页间阅读器配合使用。它是书库管理工具，不是阅读器，也不提供书源。
 
 - Android 8.0+
-- [下载 1.2.1 APK](https://github.com/entern1t1/PageSpace-Vault/releases/tag/v1.2.1)
+- [历史版本 1.2.1 APK](https://github.com/entern1t1/PageSpace-Vault/releases/tag/v1.2.1)
 - 当前默认目录：`https://stowdrive.com/dav/Books/`
 
 ## 连接保存（1.2.1）
